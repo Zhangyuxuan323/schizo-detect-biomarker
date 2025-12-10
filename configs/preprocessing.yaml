@@ -1,0 +1,40 @@
+# Preprocessing Configuration
+# This config is saved with trained models to ensure reproducibility
+
+atlas:
+  name: "AAL116"
+  version: "SPM12"
+  n_rois: 116
+  source: "nilearn.datasets.fetch_atlas_aal"
+
+spatial:
+  target_affine:
+    - [4, 0, 0, 0]
+    - [0, 4, 0, 0]
+    - [0, 0, 4, 0]
+    - [0, 0, 0, 1]
+  interpolation: "continuous"
+  
+temporal:
+  t_r: 2.0  # Repetition time in seconds
+  high_pass: 0.01  # Hz - remove slow drift
+  low_pass: 0.1    # Hz - remove physiological noise
+  filter_order: 5  # Butterworth filter order
+
+normalization:
+  standardize: true  # Z-score timeseries
+  detrend: true     # Linear detrending
+
+motion_correction:
+  method: "resampling"  # Options: resampling, spm, fsl
+  # For production: integrate SPM12 or FSL MCFLIRT
+
+quality_control:
+  check_preprocessed: true  # Reject already-preprocessed data
+  min_timepoints: 100       # Minimum BOLD timepoints
+  max_fd_threshold: 0.5     # Framewise displacement (mm)
+
+output:
+  save_roi_timeseries: true
+  save_fc_matrix: true
+  save_metadata: true

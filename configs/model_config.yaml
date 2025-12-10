@@ -1,0 +1,56 @@
+# Model Configuration
+
+model:
+  name: "FC-MLP"
+  version: "v1.0.0"
+  description: "Functional connectivity MLP for psychiatric classification"
+
+architecture:
+  input_dim: 6670  # 116 ROIs upper triangular
+  hidden_dims: [512, 256]
+  n_classes: 3
+  dropout: 0.5
+  activation: "relu"
+  batch_norm: true
+
+training:
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  batch_size: 16
+  epochs: 100
+  optimizer: "adam"
+  scheduler: 
+    name: "ReduceLROnPlateau"
+    patience: 10
+    factor: 0.5
+
+dataset:
+  name: "OpenNeuro ds004302"
+  task: "speech"
+  n_subjects: 77
+  train_split: 0.7
+  val_split: 0.15
+  test_split: 0.15
+  random_seed: 42
+
+class_labels:
+  0: "schizophrenia"
+  1: "bipolar"
+  2: "healthy"
+
+# Note: Current dataset lacks disease labels
+# This is a placeholder config for when proper clinical data is available
+augmentation:
+  enabled: false
+  # Future: time window sliding, noise injection
+  
+callbacks:
+  early_stopping:
+    enabled: true
+    patience: 20
+    monitor: "val_loss"
+  
+  model_checkpoint:
+    enabled: true
+    save_best_only: true
+    monitor: "val_accuracy"
