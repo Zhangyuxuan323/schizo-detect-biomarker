@@ -26,17 +26,20 @@ ENV/
 
 # Logs
 *.log
+training_log*.txt  # Training logs with detailed metrics
 nohup.out
 *.pid
 
 # Data (large files - don't commit to git)
 data/raw/
 data/processed/
+data/cache/  # Preprocessed feature cache
 *.nii.gz
 *.nii
 
-# Model checkpoints (large files)
-models/*.pth
+# Model checkpoints - keep trained models in git for now (only 14MB)
+# If models get too large (>50MB), move to Git LFS or external storage
+# models/*.pth  # Commented out - we want to track model files
 !models/.gitkeep
 
 # Cache
