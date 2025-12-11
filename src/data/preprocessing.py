@@ -281,20 +281,23 @@ class AALPreprocessor:
         return self.aal_atlas.labels
 
 
-def validate_bids_structure(data_path: str) -> bool:
+def validate_bids_structure(data_path: str) -> Tuple[bool, str]:
     """
     Validate that uploaded data follows minimal BIDS structure
     For prototype: just check file exists and is NIfTI
+    
+    Returns:
+        Tuple[bool, str]: (is_valid, message)
     """
     import os
     
     if not os.path.exists(data_path):
-        raise FileNotFoundError(f"File not found: {data_path}")
+        return False, f"File not found: {data_path}"
     
     if not data_path.endswith(('.nii', '.nii.gz')):
-        raise ValueError("File must be NIfTI format (.nii or .nii.gz)")
+        return False, "File must be NIfTI format (.nii or .nii.gz)"
     
-    return True
+    return True, "Valid BIDS structure"
 
 
 if __name__ == "__main__":

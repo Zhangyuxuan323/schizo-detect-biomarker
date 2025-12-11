@@ -19,7 +19,7 @@ from datetime import datetime
 import sys
 sys.path.append(str(Path(__file__).parent.parent))
 
-from data.preprocessing import AALPreprocessor, PreprocessingDetector, validate_bids_structure
+from data.preprocessing import AALPreprocessor, validate_bids_structure
 from models.fc_mlp import FCMLPInference
 from models.model_registry import ModelRegistry
 from inference.explainer import FCMClinicalInterpreter
@@ -58,7 +58,6 @@ RESULTS_DIR.mkdir(exist_ok=True)
 # Initialize components
 preprocessor = AALPreprocessor()
 # Point to the central registry - use absolute path for Docker compatibility
-import os
 # __file__ is /app/src/api/app.py, so go up to /app then into models/
 app_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 registry_path = os.path.join(app_root, "models/registry.json")
@@ -68,14 +67,22 @@ explainer = FCMClinicalInterpreter()
 # Load model
 try:
     active_model_info = model_registry.get_model()
-    model_path = active_model_info['model_path']
+    model_path_str = active_model_info['model_path']
+    
+    # Resolve model path relative to app_root if it's relative
+    if not os.path.isabs(model_path_str):
+        model_path = os.path.join(app_root, model_path_str)
+    else:
+        model_path = model_path_str
     
     # Check if model exists, if not create placeholder
     if not Path(model_path).exists():
         logger.warning(f"Model not found at {model_path}. Using mock inference mode.")
         inference_engine = None
     else:
+        logger.info(f"Loading model from: {model_path}")
         inference_engine = FCMLPInference(model_path)
+        logger.info("✓ Model loaded successfully - REAL predictions enabled!")
 except Exception as e:
     logger.warning(f"Could not load model: {e}. Using mock inference mode.")
     inference_engine = None
@@ -271,7 +278,9 @@ async def process_fmri(job_id: str, file_path: str):
         })
         
         # Step 1: Validate file
-        validate_bids_structure(file_path)
+        is_valid, validation_msg = validate_bids_structure(file_path)
+        if not is_valid:
+            raise ValueError(f"Invalid BIDS structure: {validation_msg}")
         
         job_status[job_id].update({
             'progress': 0.3,

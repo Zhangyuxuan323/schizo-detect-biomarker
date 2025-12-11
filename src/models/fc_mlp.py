@@ -82,173 +82,69 @@ class FCMLP(nn.Module):
         return torch.argmax(probs, dim=1)
 
 
-class FCMLPTrainer:
-    """Training wrapper for FC-MLP"""
-    
-    def __init__(self, 
-                 model: FCMLP,
-                 device: str = 'cuda' if torch.cuda.is_available() else 'cpu',
-                 learning_rate: float = 1e-4,
-                 weight_decay: float = 1e-4):
-        """
-        Initialize trainer
-        
-        Args:
-            model: FC-MLP model instance
-            device: 'cuda' or 'cpu'
-            learning_rate: Adam learning rate
-            weight_decay: L2 regularization
-        """
-        self.model = model.to(device)
-        self.device = device
-        
-        self.optimizer = torch.optim.Adam(
-            model.parameters(),
-            lr=learning_rate,
-            weight_decay=weight_decay
-        )
-        
-        self.criterion = nn.CrossEntropyLoss()
-        
-        logger.info(f"Trainer initialized on device: {device}")
-    
-    def train_epoch(self, 
-                   train_loader: torch.utils.data.DataLoader) -> float:
-        """
-        Train for one epoch
-        
-        Args:
-            train_loader: DataLoader with (fc_features, labels)
-        Returns:
-            Average loss
-        """
-        self.model.train()
-        total_loss = 0.0
-        
-        for batch_idx, (fc_features, labels) in enumerate(train_loader):
-            fc_features = fc_features.to(self.device)
-            labels = labels.to(self.device)
-            
-            # Forward pass
-            self.optimizer.zero_grad()
-            logits = self.model(fc_features)
-            loss = self.criterion(logits, labels)
-            
-            # Backward pass
-            loss.backward()
-            self.optimizer.step()
-            
-            total_loss += loss.item()
-        
-        avg_loss = total_loss / len(train_loader)
-        return avg_loss
-    
-    def evaluate(self, 
-                val_loader: torch.utils.data.DataLoader) -> Dict:
-        """
-        Evaluate on validation set
-        
-        Args:
-            val_loader: DataLoader with (fc_features, labels)
-        Returns:
-            Dict with metrics (loss, accuracy, per-class accuracy)
-        """
-        self.model.eval()
-        total_loss = 0.0
-        all_preds = []
-        all_labels = []
-        
-        with torch.no_grad():
-            for fc_features, labels in val_loader:
-                fc_features = fc_features.to(self.device)
-                labels = labels.to(self.device)
-                
-                logits = self.model(fc_features)
-                loss = self.criterion(logits, labels)
-                
-                preds = torch.argmax(logits, dim=1)
-                
-                total_loss += loss.item()
-                all_preds.extend(preds.cpu().numpy())
-                all_labels.extend(labels.cpu().numpy())
-        
-        all_preds = np.array(all_preds)
-        all_labels = np.array(all_labels)
-        
-        # Compute metrics
-        accuracy = np.mean(all_preds == all_labels)
-        
-        # Per-class accuracy
-        class_acc = {}
-        class_names = ['schizophrenia', 'bipolar', 'healthy']
-        for i, class_name in enumerate(class_names):
-            mask = all_labels == i
-            if mask.sum() > 0:
-                class_acc[class_name] = np.mean(all_preds[mask] == all_labels[mask])
-            else:
-                class_acc[class_name] = 0.0
-        
-        metrics = {
-            'loss': total_loss / len(val_loader),
-            'accuracy': accuracy,
-            'class_accuracy': class_acc
-        }
-        
-        return metrics
-    
-    def save_model(self, save_path: str):
-        """Save model weights"""
-        torch.save({
-            'model_state_dict': self.model.state_dict(),
-            'optimizer_state_dict': self.optimizer.state_dict(),
-            'model_config': {
-                'input_dim': self.model.input_dim,
-                'n_classes': self.model.n_classes
-            }
-        }, save_path)
-        logger.info(f"Model saved to {save_path}")
-    
-    def load_model(self, load_path: str):
-        """Load model weights"""
-        checkpoint = torch.load(load_path, map_location=self.device)
-        self.model.load_state_dict(checkpoint['model_state_dict'])
-        self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
-        logger.info(f"Model loaded from {load_path}")
-
-
 class FCMLPInference:
     """Inference wrapper for deployed model"""
     
     def __init__(self, 
                  model_path: str,
-                 device: str = 'cpu'):
+                 device: str = 'cpu',
+                 n_classes: int = None,
+                 hidden_dims: list = None,
+                 input_dim: int = 6670):
         """
         Initialize inference engine
         
         Args:
             model_path: Path to saved model weights
             device: 'cuda' or 'cpu'
+            n_classes: Number of classes (if checkpoint doesn't have model_config)
+            hidden_dims: Hidden dimensions (if checkpoint doesn't have model_config)
+            input_dim: Input dimension (default 6670)
         """
         self.device = device
         
         # Load checkpoint
         checkpoint = torch.load(model_path, map_location=device)
-        model_config = checkpoint['model_config']
+        
+        # Check if checkpoint has model_config (production format)
+        if isinstance(checkpoint, dict) and 'model_config' in checkpoint:
+            # Production checkpoint format
+            model_config = checkpoint['model_config']
+            state_dict = checkpoint['model_state_dict']
+            
+            self.n_classes = model_config['n_classes']
+            model_hidden_dims = model_config.get('hidden_dims', [512, 256])
+            model_input_dim = model_config.get('input_dim', 6670)
+            model_dropout = model_config.get('dropout', 0.5)
+        else:
+            # Simple state_dict format (for testing or legacy models)
+            if n_classes is None:
+                raise ValueError("n_classes must be provided when loading simple state_dict")
+            
+            state_dict = checkpoint
+            self.n_classes = n_classes
+            model_hidden_dims = hidden_dims or [512, 256]
+            model_input_dim = input_dim
+            model_dropout = 0.5
         
         # Initialize model with full config
         self.model = FCMLP(
-            input_dim=model_config['input_dim'],
-            hidden_dims=model_config.get('hidden_dims', [512, 256]),
-            n_classes=model_config['n_classes'],
-            dropout=model_config.get('dropout', 0.5)
+            input_dim=model_input_dim,
+            hidden_dims=model_hidden_dims,
+            n_classes=self.n_classes,
+            dropout=model_dropout
         )
-        self.model.load_state_dict(checkpoint['model_state_dict'])
+        self.model.load_state_dict(state_dict)
         self.model.to(device)
         self.model.eval()
         
-        self.class_names = ['schizophrenia', 'bipolar', 'healthy']
+        # Set class names based on n_classes
+        if self.n_classes == 2:
+            self.class_names = ['healthy', 'schizophrenia']
+        else:
+            self.class_names = ['schizophrenia', 'bipolar', 'healthy']
         
-        logger.info(f"Inference model loaded from {model_path}")
+        logger.info(f"Inference model loaded from {model_path} ({self.n_classes} classes)")
     
     def predict(self, fc_features: np.ndarray) -> Dict:
         """
@@ -275,42 +171,16 @@ class FCMLPInference:
         probs_np = probs.cpu().numpy()[0]
         pred_class = int(preds.cpu().numpy()[0])
         
+        # Build probability dict based on n_classes
+        prob_dict = {}
+        for i, class_name in enumerate(self.class_names):
+            prob_dict[class_name] = float(probs_np[i])
+        
         result = {
             'predicted_class': pred_class,
             'predicted_label': self.class_names[pred_class],
-            'probabilities': {
-                'schizophrenia': float(probs_np[0]),
-                'bipolar': float(probs_np[1]),
-                'healthy': float(probs_np[2])
-            },
+            'probabilities': prob_dict,
             'confidence': float(probs_np[pred_class])
         }
         
         return result
-
-
-if __name__ == "__main__":
-    # Test model
-    model = FCMLP(input_dim=6670, hidden_dims=[512, 256], n_classes=3)
-    
-    # Test forward pass
-    batch_size = 4
-    dummy_input = torch.randn(batch_size, 6670)
-    output = model(dummy_input)
-    
-    print(f"Model output shape: {output.shape}")
-    print(f"Sample logits: {output[0]}")
-    
-    # Test prediction
-    probs = model.predict_proba(dummy_input)
-    print(f"Sample probabilities: {probs[0]}")
-    
-    # Test inference
-    trainer = FCMLPTrainer(model)
-    save_path = "models/saved_models/fc_mlp_test.pt"
-    trainer.save_model(save_path)
-    
-    # Load for inference
-    # inference = FCMLPInference(save_path)
-    # result = inference.predict(dummy_input[0].numpy())
-    # print(f"Inference result: {result}")

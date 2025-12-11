@@ -8,7 +8,7 @@ model:
 architecture:
   input_dim: 6670  # 116 ROIs upper triangular
   hidden_dims: [512, 256]
-  n_classes: 3
+  n_classes: 2  # Binary classification: Healthy vs Schizophrenia
   dropout: 0.5
   activation: "relu"
   batch_norm: true
@@ -27,19 +27,17 @@ training:
 dataset:
   name: "OpenNeuro ds004302"
   task: "speech"
-  n_subjects: 77
+  n_subjects: 71  # Actual dataset size (v1.0.1)
   train_split: 0.7
   val_split: 0.15
   test_split: 0.15
   random_seed: 42
 
 class_labels:
-  0: "schizophrenia"
-  1: "bipolar"
-  2: "healthy"
+  0: "healthy"
+  1: "schizophrenia"  # Combined AVH- and AVH+ groups
 
-# Note: Current dataset lacks disease labels
-# This is a placeholder config for when proper clinical data is available
+# Real clinical labels from peer-reviewed study (PLOS ONE 2022)
 augmentation:
   enabled: false
   # Future: time window sliding, noise injection
