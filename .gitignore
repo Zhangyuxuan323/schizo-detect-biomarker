@@ -36,6 +36,8 @@ data/processed/
 data/cache/  # Preprocessed feature cache
 *.nii.gz
 *.nii
+ds004302*/  # Dataset files
+ds0*/  # Any OpenNeuro datasets
 
 # Model checkpoints - keep trained models in git for now (only 14MB)
 # If models get too large (>50MB), move to Git LFS or external storage

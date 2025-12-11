@@ -8,6 +8,7 @@ import numpy as np
 import torch
 import yaml
 import sys
+import os
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
@@ -17,15 +18,23 @@ from models.fc_mlp import FCMLP, FCMLPInference
 from inference.explainer import FCMClinicalInterpreter
 from models.model_registry import ModelRegistry, create_preprocessing_config
 
+# Skip tests that require network access in CI
+skip_if_ci = pytest.mark.skipif(
+    os.getenv('CI') == 'true',
+    reason="Requires network access to download atlas (SSL issues in CI)"
+)
+
 
 class TestPreprocessingGroundTruth:
     """Ground truth tests for preprocessing"""
     
+    @skip_if_ci
     def test_aal_has_116_rois(self):
         """GROUND TRUTH: AAL atlas must have exactly 116 ROIs"""
         preprocessor = AALPreprocessor()
         assert preprocessor.n_rois == 116, "AAL atlas MUST have 116 ROIs"
     
+    @skip_if_ci
     def test_fc_features_dimension(self):
         """GROUND TRUTH: FC features must be 6670-dimensional (116*115/2)"""
         preprocessor = AALPreprocessor()
@@ -37,6 +46,7 @@ class TestPreprocessingGroundTruth:
             f"FC features MUST be {expected_dim}-dimensional"
         assert expected_dim == 6670, "Sanity check: 116*115/2 = 6670"
     
+    @skip_if_ci
     def test_fc_correlation_range(self):
         """GROUND TRUTH: Correlations must be in [-1, 1]"""
         preprocessor = AALPreprocessor()
@@ -46,6 +56,7 @@ class TestPreprocessingGroundTruth:
         assert np.all(fc_features >= -1.0), "Correlations must be >= -1"
         assert np.all(fc_features <= 1.0), "Correlations must be <= 1"
     
+    @skip_if_ci
     def test_fc_matrix_symmetry(self):
         """GROUND TRUTH: FC matrix must be symmetric"""
         preprocessor = AALPreprocessor()
@@ -153,6 +164,7 @@ class TestConfigGroundTruth:
 class TestIntegrationGroundTruth:
     """Ground truth tests for integration"""
     
+    @skip_if_ci
     def test_preprocessing_to_model_pipeline(self):
         """GROUND TRUTH: Preprocessing output must feed directly into model"""
         # Preprocess
@@ -251,6 +263,7 @@ class TestExplainerGroundTruth:
 class TestSystemInvariants:
     """Test system invariants that must always hold"""
     
+    @skip_if_ci
     def test_fc_dimension_consistency(self):
         """INVARIANT: All components must agree on FC dimension"""
         preprocessor = AALPreprocessor()
@@ -275,6 +288,7 @@ class TestSystemInvariants:
         
         assert output.shape == (1, 2), "Pipeline dimensions MUST be consistent"
     
+    @skip_if_ci
     def test_deterministic_preprocessing(self):
         """INVARIANT: Same input must produce same FC features"""
         preprocessor = AALPreprocessor()
