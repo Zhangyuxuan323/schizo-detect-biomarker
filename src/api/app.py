@@ -301,16 +301,16 @@ async def process_fmri(job_id: str, file_path: str):
         if inference_engine is not None:
             prediction = inference_engine.predict(fc_features)
         else:
-            # Mock prediction for testing
+            # Mock prediction for testing - match real model's binary output
             import numpy as np
-            mock_probs = np.random.dirichlet([1, 1, 1])
+            logger.warning("Using mock inference - no real model loaded")
+            mock_probs = np.random.dirichlet([1, 1])  # Binary classification
             prediction = {
                 'predicted_class': int(np.argmax(mock_probs)),
-                'predicted_label': ['schizophrenia', 'bipolar', 'healthy'][np.argmax(mock_probs)],
+                'predicted_label': ['healthy', 'schizophrenia'][np.argmax(mock_probs)],
                 'probabilities': {
-                    'schizophrenia': float(mock_probs[0]),
-                    'bipolar': float(mock_probs[1]),
-                    'healthy': float(mock_probs[2])
+                    'healthy': float(mock_probs[0]),
+                    'schizophrenia': float(mock_probs[1])
                 },
                 'confidence': float(np.max(mock_probs))
             }

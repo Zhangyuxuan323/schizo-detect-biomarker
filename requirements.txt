@@ -36,6 +36,7 @@ plotly==5.17.0
 # Testing
 pytest==7.4.3
 pytest-asyncio==0.21.1
+httpx==0.25.2  # Required for FastAPI TestClient (compatible with starlette)
 
 # Code quality
 black==23.11.0
