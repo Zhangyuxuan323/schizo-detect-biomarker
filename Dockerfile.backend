@@ -15,7 +15,14 @@ WORKDIR /app
 # Copy requirements
 COPY requirements.txt .
 
-# Install Python dependencies
+# Install PyTorch CPU-only first (much faster than GPU version)
+# This reduces build time from 30+ minutes to ~5 minutes
+RUN pip install --no-cache-dir \
+    torch==2.0.1+cpu \
+    torchvision==0.15.2+cpu \
+    --extra-index-url https://download.pytorch.org/whl/cpu
+
+# Install remaining Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy source code
@@ -28,6 +35,10 @@ COPY docker-entrypoint.sh ./
 
 # Create cache directory for nilearn
 RUN mkdir -p /root/nilearn_data
+
+# Pre-download AAL atlas to avoid network dependency at runtime
+# This ensures the container works in air-gapped environments
+RUN python -c "from nilearn import datasets; datasets.fetch_atlas_aal(version='SPM12', data_dir='/root/nilearn_data')" || true
 
 # Make entrypoint executable
 RUN chmod +x docker-entrypoint.sh

@@ -86,6 +86,11 @@ class AALPreprocessor:
         self.aal_atlas = datasets.fetch_atlas_aal(version='SPM12')
         self.n_rois = 116
         
+        # Track cache size for cleanup
+        self.cache_dir = Path('nilearn_cache')
+        self._analysis_count = 0
+        self._cache_cleanup_interval = 10  # Clean cache every 10 analyses
+        
         # Initialize masker for ROI extraction
         # Use resampling_target='labels' to preserve all 116 ROIs
         # This resamples BOLD to atlas space instead of atlas to BOLD space
@@ -98,6 +103,38 @@ class AALPreprocessor:
         )
         
         logger.info(f"AAL Preprocessor initialized with {self.n_rois} ROIs")
+    
+    def _cleanup_cache(self):
+        """
+        Clean up nilearn cache to prevent memory/disk bloat.
+        Called periodically after N analyses.
+        """
+        try:
+            if not self.cache_dir.exists():
+                return
+            
+            # Get cache size
+            cache_size_mb = sum(f.stat().st_size for f in self.cache_dir.rglob('*') if f.is_file()) / (1024 * 1024)
+            
+            if cache_size_mb > 500:  # If cache > 500MB, clean it
+                logger.info(f"Cache size: {cache_size_mb:.1f}MB - cleaning up...")
+                import shutil
+                shutil.rmtree(self.cache_dir, ignore_errors=True)
+                self.cache_dir.mkdir(exist_ok=True)
+                logger.info("✓ Cache cleaned successfully")
+            else:
+                logger.info(f"Cache size: {cache_size_mb:.1f}MB - no cleanup needed")
+        except Exception as e:
+            logger.warning(f"Cache cleanup failed: {e}")
+    
+    def _check_and_cleanup_cache(self):
+        """
+        Check if cache cleanup is needed based on analysis count.
+        """
+        self._analysis_count += 1
+        if self._analysis_count % self._cache_cleanup_interval == 0:
+            logger.info(f"Analysis #{self._analysis_count} - triggering cache check")
+            self._cleanup_cache()
     
     def motion_correction(self, bold_img: nib.Nifti1Image) -> nib.Nifti1Image:
         """
@@ -212,6 +249,9 @@ class AALPreprocessor:
             Dict with fc_features, roi_timeseries, metadata
         """
         logger.info(f"Starting preprocessing: {bold_path}")
+        
+        # Check and cleanup cache if needed (every N analyses)
+        self._check_and_cleanup_cache()
         
         # Load BOLD image
         bold_img = nib.load(bold_path)

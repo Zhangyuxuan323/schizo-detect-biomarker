@@ -11,11 +11,16 @@ services:
       - ./data:/app/data
       # Mount models directory (keep trained models)
       - ./models:/app/models
-      # Cache nilearn atlas data from host (if available)
-      - ~/nilearn_data:/root/nilearn_data:ro
+      # Use named volume for nilearn cache (persistent across containers)
+      - nilearn_cache:/root/nilearn_data
     environment:
       - PYTHONUNBUFFERED=1
-      - AAL_ATLAS_CACHED=true
+    deploy:
+      resources:
+        limits:
+          memory: 6G
+        reservations:
+          memory: 2G
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]

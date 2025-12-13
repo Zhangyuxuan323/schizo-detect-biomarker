@@ -6,6 +6,11 @@ set -e
 
 echo "🐳 Docker container starting..."
 
+# Fix volume permissions (for Windows/WSL2 compatibility)
+echo "🔧 Fixing volume permissions..."
+chmod -R 755 /app/data /app/models 2>/dev/null || true
+echo "   ✅ Permissions updated"
+
 # Install git hook automatically if .git exists
 if [ -d ".git" ]; then
     echo "📋 Installing git pre-push hook..."
