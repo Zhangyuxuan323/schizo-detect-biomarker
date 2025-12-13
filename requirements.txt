@@ -9,9 +9,9 @@ pandas==2.0.3
 nibabel==5.1.0
 nilearn==0.10.2
 
-# Deep learning (versions specified in Dockerfile for CPU-only builds)
-torch
-torchvision
+# Deep learning - installed separately in Dockerfile with CPU-only versions
+# torch and torchvision are NOT in this file to avoid downloading GPU versions
+# See Dockerfile.backend for CPU-only PyTorch installation
 
 # Web framework
 fastapi==0.104.1
