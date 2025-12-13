@@ -1,24 +1,33 @@
 # Update Guide - Atlas Network Dependency Fixed 🎉
 
+## Critical Fix (Commit b02f006)
+
+**The `AAL.nii` file was missing from git!** It was excluded by `.gitignore` (*.nii pattern).
+This caused the atlas to be incomplete, forcing nilearn to download from the internet.
+
 ## What Was Wrong
 
 The atlas download issue happened because:
 
-1. **Dockerfile bundled the atlas** in `/root/nilearn_data` ✅
-2. **BUT** `preprocessing.py` didn't use it - it tried to download from internet ❌
-3. Result: "Could not load AAL atlas" error on laptops without cached data
+1. **Dockerfile tried to bundle the atlas** in `/root/nilearn_data` ✅
+2. **BUT** `AAL.nii` was excluded by `.gitignore` ❌
+3. **Result**: Only `AAL.xml` was copied to Docker image (incomplete atlas)
+4. **nilearn detected incomplete atlas** → tried to download → SSL error!
 
-## The Fix (Commits 60c948c, 6d2ad12, 775edf4)
+## The Fix (Commits 60c948c, 775edf4, b02f006)
 
 ### 1. Atlas Bundled in Image (60c948c)
-- AAL atlas (1.8MB) now in `atlas_data/aal_SPM12/` directory
+- AAL atlas directory created in `atlas_data/aal_SPM12/`
 - Copied into Docker image during build
-- No download needed!
 
 ### 2. Code Updated to Use Bundled Atlas (775edf4)
 - `preprocessing.py` now checks for `/root/nilearn_data`
 - Uses bundled atlas in Docker, falls back to default for local dev
-- Added missing imports (Path, os)
+
+### 3. **CRITICAL: Added Missing AAL.nii File (b02f006)** ⚡
+- `AAL.nii` (1.8MB) was excluded by `.gitignore` (*.nii pattern)
+- Force-added with `git add -f` to override gitignore
+- **THIS WAS THE ROOT CAUSE** - without this file, atlas was incomplete!
 
 ## How to Update
 
