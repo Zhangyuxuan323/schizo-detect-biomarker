@@ -12,6 +12,8 @@ from scipy.stats import pearsonr
 import warnings
 from typing import Dict, Tuple, Optional
 import logging
+from pathlib import Path
+import os
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -82,8 +84,14 @@ class AALPreprocessor:
         self.standardize = standardize
         
         # Fetch AAL atlas (116 ROIs)
-        logger.info("Fetching AAL atlas...")
-        self.aal_atlas = datasets.fetch_atlas_aal(version='SPM12')
+        # Try bundled atlas first (Docker), fallback to default location (local dev)
+        atlas_dir = '/root/nilearn_data' if os.path.exists('/root/nilearn_data') else None
+        
+        logger.info(f"Loading AAL atlas from {'bundled data' if atlas_dir else 'default location'}...")
+        self.aal_atlas = datasets.fetch_atlas_aal(
+            version='SPM12',
+            data_dir=atlas_dir
+        )
         self.n_rois = 116
         
         # Track cache size for cleanup
