@@ -17,18 +17,16 @@
 
 ---
 
-### 2. ⚠️ HIGH: Atlas Download Requires Network Access
-**Root Cause**: nilearn downloads AAL atlas on first run (~50MB)
-- Docker containers need internet access
-- Fails in air-gapped environments
-- `~/nilearn_data` mount assumes host has cached data
+### 2. ✅ FIXED: Atlas Download No Longer Requires Network
+**Status**: RESOLVED - Atlas bundled directly in Docker image
+- AAL atlas (1.8MB) now included in repository
+- Copied into image during build - no download needed
+- Container works completely offline
 
-**Impact**: Deployment fails in restricted networks
-
-**Solutions**:
-- ✅ Changed to Docker volume (persistent across rebuilds)
-- ✅ Pre-download atlas during Docker build
-- ✅ Include atlas in Docker image
+**Solution Implemented**:
+- ✅ Atlas files stored in `atlas_data/aal_SPM12/` directory  
+- ✅ COPY command in Dockerfile bundles atlas at build time
+- ✅ Removed RUN download command that was failing silently
 
 ---
 
