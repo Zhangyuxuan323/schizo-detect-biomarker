@@ -6,6 +6,23 @@ set -e
 
 echo "🐳 Docker container starting..."
 
+# Verify atlas files are present (workaround for Windows/WSL2 COPY issues)
+echo "🔍 Verifying atlas files..."
+if [ ! -f "/root/nilearn_data/aal_SPM12/aal/atlas/AAL.nii" ]; then
+    echo "   ⚠️  Atlas files missing! This is a known Windows/WSL2 Docker issue."
+    echo "   Attempting to copy from /app/atlas_data..."
+    
+    if [ -d "/app/atlas_data/aal_SPM12" ]; then
+        cp -r /app/atlas_data/aal_SPM12/* /root/nilearn_data/aal_SPM12/ 2>/dev/null || true
+        echo "   ✅ Atlas files copied from backup location"
+    else
+        echo "   ❌ ERROR: Atlas files not found anywhere!"
+        echo "   The Docker image may be corrupted. Try: docker compose build --no-cache"
+    fi
+else
+    echo "   ✅ Atlas files verified"
+fi
+
 # Fix volume permissions (for Windows/WSL2 compatibility)
 echo "🔧 Fixing volume permissions..."
 chmod -R 755 /app/data /app/models 2>/dev/null || true

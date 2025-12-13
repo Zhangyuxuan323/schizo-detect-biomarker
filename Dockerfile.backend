@@ -33,11 +33,15 @@ COPY tests/ ./tests/
 COPY scripts/ ./scripts/
 COPY docker-entrypoint.sh ./
 
-# Create cache directory for nilearn
-RUN mkdir -p /root/nilearn_data
+# Copy atlas data to /app as backup (for Windows/WSL2 compatibility)
+# Some Docker versions on Windows fail to COPY directly to /root
+COPY atlas_data/ ./atlas_data/
 
-# Bundle AAL atlas directly in the image (1.8MB) - NO network needed!
-# This ensures the container works completely offline
+# Create cache directory for nilearn
+RUN mkdir -p /root/nilearn_data/aal_SPM12
+
+# Bundle AAL atlas directly in the image - primary method
+# If this fails on Windows/WSL2, entrypoint script will copy from /app/atlas_data
 COPY atlas_data/aal_SPM12 /root/nilearn_data/aal_SPM12
 
 # Make entrypoint executable
