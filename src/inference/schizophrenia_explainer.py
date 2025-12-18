@@ -59,19 +59,32 @@ class SchizophreniaFCExplainer(BaseExplainer):
             self.atlas_labels = atlas_labels
             logger.info(f"Initialized with {len(atlas_labels)} ROIs")
         else:
-            # Try to load AAL labels
+            # Try to load AAL labels (bundled data or download)
             try:
                 from nilearn import datasets
-                atlas = datasets.fetch_atlas_aal(version='SPM12')
+                import os
+                
+                # Try bundled atlas first (Docker/CI), fallback to default
+                atlas_dir = None
+                if os.path.exists('/root/nilearn_data'):
+                    atlas_dir = '/root/nilearn_data'
+                elif os.path.exists('atlas_data'):
+                    # CI environment - set NILEARN_DATA to local atlas
+                    atlas_dir = os.path.abspath('atlas_data')
+                    os.environ['NILEARN_DATA'] = atlas_dir
+                
+                atlas = datasets.fetch_atlas_aal(version='SPM12', data_dir=atlas_dir)
                 self.atlas_labels = atlas.labels
                 logger.info("Initialized with AAL atlas")
             except Exception as e:
-                logger.warning(f"Could not load atlas: {e}")
-                self.atlas_labels = None
+                logger.warning(f"Could not load atlas: {e}, using fallback ROI names")
+                # Fallback: use hardcoded ROI names from AAL map
+                self.atlas_labels = list(self.aal_roi_names.values())
         
         # Build feature mapping
         if self.atlas_labels:
             self.feature_to_connection = self._build_feature_mapping()
+            logger.info(f"Built feature mapping for {len(self.feature_to_connection)} connections")
         else:
             self.feature_to_connection = {}
         

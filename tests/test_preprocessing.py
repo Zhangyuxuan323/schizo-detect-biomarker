@@ -6,6 +6,7 @@ Tests: AALPreprocessor, caching system, BIDS validation
 import pytest
 import numpy as np
 import sys
+import os
 from pathlib import Path
 import tempfile
 import shutil
@@ -17,15 +18,24 @@ sys.path.append(str(Path(__file__).parent.parent / 'src'))
 from data.preprocessing import AALPreprocessor, PreprocessingDetector, validate_bids_structure
 
 
+# Skip atlas download tests in CI if bundled atlas not available
+skip_if_no_atlas = pytest.mark.skipif(
+    os.getenv('CI') == 'true' and not os.path.exists('atlas_data'),
+    reason="Skipping atlas download in CI without bundled data"
+)
+
+
 class TestAALPreprocessor:
     """Test AAL preprocessing functionality"""
     
+    @skip_if_no_atlas
     def test_initialization(self):
         """Test preprocessor initializes correctly"""
         preprocessor = AALPreprocessor()
         assert preprocessor.n_rois == 116
         assert preprocessor.aal_atlas is not None
     
+    @skip_if_no_atlas
     def test_fc_matrix_computation(self):
         """Test FC matrix computation from timeseries"""
         preprocessor = AALPreprocessor()
@@ -42,6 +52,7 @@ class TestAALPreprocessor:
         assert np.all(fc_features >= -1.0), "FC values should be >= -1"
         assert np.all(fc_features <= 1.0), "FC values should be <= 1"
     
+    @skip_if_no_atlas
     def test_fc_matrix_symmetry(self):
         """Test that FC matrix is symmetric"""
         preprocessor = AALPreprocessor()
@@ -59,6 +70,7 @@ class TestAALPreprocessor:
         # Diagonal should be 1 (self-correlation)
         assert np.allclose(np.diag(fc_matrix), 1.0), "Diagonal should be 1"
     
+    @skip_if_no_atlas
     def test_features_to_matrix_conversion(self):
         """Test conversion between features vector and matrix"""
         preprocessor = AALPreprocessor()
@@ -77,6 +89,7 @@ class TestAALPreprocessor:
         # Diagonal should be 1
         assert np.allclose(np.diag(fc_matrix), 1.0), "Diagonal should be 1"
     
+    @skip_if_no_atlas
     def test_matrix_to_features_roundtrip(self):
         """Test that matrix <-> features conversion is reversible"""
         preprocessor = AALPreprocessor()
@@ -94,6 +107,7 @@ class TestAALPreprocessor:
         assert np.allclose(original_features, recovered_features), \
             "Roundtrip conversion should preserve features"
     
+    @skip_if_no_atlas
     def test_roi_names(self):
         """Test that ROI names can be retrieved"""
         preprocessor = AALPreprocessor()
