@@ -1,9 +1,9 @@
 """
-FastAPI Backend for fMRI Biomarker Detection System
-Endpoints: upload, predict, status, results
+FastAPI Backend for Multi-Task Neuro-Biomarker Detection System
+Supports: Schizophrenia fMRI, Parkinson's fMRI, Parkinson's MRI (future)
 """
 
-from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks
+from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -14,24 +14,25 @@ from pathlib import Path
 import logging
 import json
 from datetime import datetime
+import importlib
 
 # Import our modules
 import sys
 sys.path.append(str(Path(__file__).parent.parent))
 
-from data.preprocessing import AALPreprocessor, validate_bids_structure
+from preprocessing.aal_preprocessor import AALPreprocessor, validate_bids_structure
 from models.fc_mlp import FCMLPInference
 from models.model_registry import ModelRegistry
-from inference.explainer import FCMClinicalInterpreter
+from api.task_registry import get_task_config, list_available_tasks, is_task_ready
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # Initialize FastAPI
 app = FastAPI(
-    title="fMRI Biomarker Detection API",
-    description="Schizophrenia & Bipolar Disorder detection from fMRI functional connectivity",
-    version="1.0.0"
+    title="Neuro-Biomarker Detection API",
+    description="Multi-task system: Schizophrenia (fMRI), Parkinson's (fMRI/MRI)",
+    version="2.0.0"
 )
 
 # CORS middleware for React frontend
@@ -55,37 +56,106 @@ RESULTS_DIR = Path("results")
 UPLOAD_DIR.mkdir(exist_ok=True)
 RESULTS_DIR.mkdir(exist_ok=True)
 
-# Initialize components
-preprocessor = AALPreprocessor()
-# Point to the central registry - use absolute path for Docker compatibility
-# __file__ is /app/src/api/app.py, so go up to /app then into models/
-app_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-registry_path = os.path.join(app_root, "models/registry.json")
-model_registry = ModelRegistry(registry_path=registry_path)
-explainer = FCMClinicalInterpreter()
+# Multi-task component caching (lazy-loaded)
+_task_components = {}  # Cache for preprocessors, models, explainers by task
 
-# Load model
+app_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+
+def get_task_components(task_name: str) -> Dict:
+    """
+    Lazy-load and cache components for a specific task.
+    
+    Args:
+        task_name: Task identifier (e.g., 'schizophrenia_fmri')
+        
+    Returns:
+        Dictionary with 'preprocessor', 'model', 'explainer'
+    """
+    global _task_components
+    
+    # Return cached components if available
+    if task_name in _task_components:
+        return _task_components[task_name]
+    
+    # Load task configuration
+    try:
+        config = get_task_config(task_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    
+    # Check if task is enabled and ready
+    if not config.get('enabled', False):
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Task '{task_name}' is not enabled. Status: {config['status']}"
+        )
+    
+    components = {}
+    
+    # 1. Load Preprocessor (lazy to avoid atlas download on startup)
+    try:
+        logger.info(f"Loading preprocessor module: {config['preprocessor_module']}")
+        preprocessor_module = importlib.import_module(config['preprocessor_module'])
+        logger.info(f"Module loaded, getting class: {config['preprocessor_class']}")
+        PreprocessorClass = getattr(preprocessor_module, config['preprocessor_class'])
+        logger.info(f"Instantiating preprocessor: {config['preprocessor_class']}")
+        components['preprocessor'] = PreprocessorClass()
+        logger.info(f"✓ Loaded preprocessor: {config['preprocessor_class']}")
+    except Exception as e:
+        logger.error(f"Failed to load preprocessor for {task_name}: {e}")
+        import traceback
+        logger.error(traceback.format_exc())
+        components['preprocessor'] = None
+    
+    # 2. Load Model
+    model_path = Path(config['model_path'])
+    if not model_path.is_absolute():
+        model_path = Path(app_root) / model_path
+    
+    if model_path.exists() and config['status'] == 'production':
+        try:
+            model_module = importlib.import_module(config['model_module'])
+            ModelClass = getattr(model_module, config['model_class'])
+            
+            # For FCMLP models, use FCMLPInference with task-specific class names
+            if config['model_class'] == 'FCMLP':
+                components['model'] = FCMLPInference(
+                    str(model_path),
+                    class_names=config['classes']  # Pass task-specific class names
+                )
+            else:
+                components['model'] = ModelClass(str(model_path))
+                
+            logger.info(f"✓ Loaded model: {model_path}")
+        except Exception as e:
+            logger.warning(f"Could not load model for {task_name}: {e}")
+            components['model'] = None
+    else:
+        logger.warning(f"Model not found or in development: {task_name}")
+        components['model'] = None
+    
+    # 3. Load Explainer
+    try:
+        explainer_module = importlib.import_module(config['explainer_module'])
+        ExplainerClass = getattr(explainer_module, config['explainer_class'])
+        components['explainer'] = ExplainerClass()
+        logger.info(f"✓ Loaded explainer: {config['explainer_class']}")
+    except Exception as e:
+        logger.error(f"Failed to load explainer for {task_name}: {e}")
+        components['explainer'] = None
+    
+    # Cache components
+    _task_components[task_name] = components
+    
+    return components
+
+
+# Pre-load schizophrenia task (default) to ensure it's ready
 try:
-    active_model_info = model_registry.get_model()
-    model_path_str = active_model_info['model_path']
-    
-    # Resolve model path relative to app_root if it's relative
-    if not os.path.isabs(model_path_str):
-        model_path = os.path.join(app_root, model_path_str)
-    else:
-        model_path = model_path_str
-    
-    # Check if model exists, if not create placeholder
-    if not Path(model_path).exists():
-        logger.warning(f"Model not found at {model_path}. Using mock inference mode.")
-        inference_engine = None
-    else:
-        logger.info(f"Loading model from: {model_path}")
-        inference_engine = FCMLPInference(model_path)
-        logger.info("✓ Model loaded successfully - REAL predictions enabled!")
+    logger.info("Pre-loading default task: schizophrenia_fmri")
+    get_task_components('schizophrenia_fmri')
 except Exception as e:
-    logger.warning(f"Could not load model: {e}. Using mock inference mode.")
-    inference_engine = None
+    logger.warning(f"Could not pre-load schizophrenia task: {e}")
 
 # Job status tracking
 job_status = {}
@@ -109,29 +179,161 @@ class JobStatus(BaseModel):
 @app.get("/health")
 async def root():
     """Health check endpoint"""
+    available_tasks = list_available_tasks(enabled_only=True)
+    task_status = {task: is_task_ready(task) for task in available_tasks}
+    
     return {
-        "service": "fMRI Biomarker Detection API",
-        "version": "1.0.0",
+        "service": "Neuro-Biomarker Detection API (Multi-Task)",
+        "version": "2.0.0",
         "status": "running",
-        "model_loaded": inference_engine is not None,
-        "active_model": model_registry.registry.get('active_version', 'none')
+        "available_tasks": available_tasks,
+        "task_ready_status": task_status
+    }
+
+
+@app.get("/tasks")
+async def list_tasks():
+    """List all available tasks and their status"""
+    tasks = []
+    for task_name in list_available_tasks(enabled_only=False):
+        try:
+            config = get_task_config(task_name)
+            tasks.append({
+                'task_id': task_name,
+                'name': config['name'],
+                'description': config['description'],
+                'modality': config['modality'],
+                'status': config['status'],
+                'enabled': config['enabled'],
+                'ready': is_task_ready(task_name),
+                'classes': config['classes']
+            })
+        except Exception as e:
+            logger.error(f"Error loading task {task_name}: {e}")
+            
+    return {"tasks": tasks}
+
+
+@app.post("/api/reload/{task_name}")
+async def reload_task(task_name: str):
+    """
+    Reload a specific task's components (model, preprocessor, explainer).
+    Useful after training a new model without restarting the server.
+    
+    Args:
+        task_name: Task identifier (e.g., 'parkinson_fmri')
+    
+    Returns:
+        Status of reload operation
+    """
+    global _task_components
+    
+    # Check if task exists
+    try:
+        config = get_task_config(task_name)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    
+    # Clear cached components for this task
+    if task_name in _task_components:
+        logger.info(f"Clearing cached components for task: {task_name}")
+        del _task_components[task_name]
+    
+    # Reload components
+    try:
+        logger.info(f"Reloading components for task: {task_name}")
+        components = get_task_components(task_name)
+        
+        return {
+            "status": "success",
+            "task": task_name,
+            "message": f"Task '{task_name}' components reloaded successfully",
+            "components_loaded": {
+                "preprocessor": components['preprocessor'] is not None,
+                "model": components['model'] is not None,
+                "explainer": components['explainer'] is not None
+            }
+        }
+    except Exception as e:
+        logger.error(f"Failed to reload task {task_name}: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to reload task: {str(e)}"
+        )
+
+
+@app.post("/api/reload-all")
+async def reload_all_tasks():
+    """
+    Reload all enabled tasks' components.
+    Useful after training new models without restarting the server.
+    """
+    global _task_components
+    
+    # Clear all cached components
+    logger.info("Clearing all cached components")
+    _task_components.clear()
+    
+    # Reload all enabled tasks
+    reloaded_tasks = []
+    failed_tasks = []
+    
+    for task_name in list_available_tasks(enabled_only=True):
+        try:
+            logger.info(f"Reloading task: {task_name}")
+            components = get_task_components(task_name)
+            reloaded_tasks.append({
+                "task": task_name,
+                "status": "success",
+                "components_loaded": {
+                    "preprocessor": components['preprocessor'] is not None,
+                    "model": components['model'] is not None,
+                    "explainer": components['explainer'] is not None
+                }
+            })
+        except Exception as e:
+            logger.error(f"Failed to reload task {task_name}: {e}")
+            failed_tasks.append({
+                "task": task_name,
+                "status": "failed",
+                "error": str(e)
+            })
+    
+    return {
+        "status": "completed",
+        "message": f"Reloaded {len(reloaded_tasks)} tasks, {len(failed_tasks)} failed",
+        "reloaded": reloaded_tasks,
+        "failed": failed_tasks
     }
 
 
 @app.post("/api/upload", response_model=PredictionResponse)
 async def upload_fmri(
     background_tasks: BackgroundTasks,
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    task: str = Form(default='schizophrenia_fmri')
 ):
     """
-    Upload raw fMRI BOLD data for preprocessing and prediction
+    Upload fMRI/MRI data for preprocessing and prediction.
     
     Args:
         file: NIfTI file (.nii or .nii.gz)
+        task: Task identifier (schizophrenia_fmri, parkinson_fmri, parkinson_mri)
     
     Returns:
         Job ID for tracking
     """
+    # Validate task
+    try:
+        task_config = get_task_config(task)
+        if not task_config.get('enabled', False):
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Task '{task}' is not enabled. Status: {task_config['status']}"
+            )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    
     # Validate file format
     if not file.filename.endswith(('.nii', '.nii.gz')):
         raise HTTPException(
@@ -150,24 +352,26 @@ async def upload_fmri(
             content = await file.read()
             f.write(content)
         
-        logger.info(f"File uploaded: {upload_path} (Job ID: {job_id})")
+        logger.info(f"File uploaded for task '{task}': {upload_path} (Job ID: {job_id})")
         
         # Initialize job status
         job_status[job_id] = {
             'status': 'queued',
             'progress': 0.0,
-            'message': 'File uploaded, queued for processing',
+            'message': f'File uploaded for {task_config["name"]}, queued for processing',
             'uploaded_at': datetime.now().isoformat(),
-            'filename': file.filename
+            'filename': file.filename,
+            'task': task,
+            'task_name': task_config['name']
         }
         
         # Queue background processing
-        background_tasks.add_task(process_fmri, job_id, str(upload_path))
+        background_tasks.add_task(process_fmri, job_id, str(upload_path), task)
         
         return PredictionResponse(
             job_id=job_id,
             status="queued",
-            message="File uploaded successfully. Processing started."
+            message=f"File uploaded for {task_config['name']}. Processing started."
         )
     
     except Exception as e:
@@ -261,20 +465,36 @@ async def delete_job(job_id: str):
     return {"message": "Job deleted successfully", "job_id": job_id}
 
 
-async def process_fmri(job_id: str, file_path: str):
+async def process_fmri(job_id: str, file_path: str, task: str = 'schizophrenia_fmri'):
     """
-    Background task: Preprocess fMRI and run inference
+    Background task: Preprocess fMRI/MRI and run inference.
     
     Args:
         job_id: Job identifier
         file_path: Path to uploaded NIfTI file
+        task: Task identifier
     """
     try:
+        # Load task-specific components
+        try:
+            components = get_task_components(task)
+            task_config = get_task_config(task)
+        except Exception as e:
+            job_status[job_id].update({
+                'status': 'failed',
+                'message': f'Failed to load task components: {str(e)}'
+            })
+            return
+        
+        preprocessor = components['preprocessor']
+        model = components['model']
+        explainer = components['explainer']
+        
         # Update status: Preprocessing
         job_status[job_id].update({
             'status': 'preprocessing',
             'progress': 0.1,
-            'message': 'Starting preprocessing...'
+            'message': f'Starting {task_config["name"]} preprocessing...'
         })
         
         # Step 1: Validate file
@@ -287,7 +507,10 @@ async def process_fmri(job_id: str, file_path: str):
             'message': 'Resampling to standard space...'
         })
         
-        # Step 2: Preprocess with AAL atlas
+        # Step 2: Preprocess (task-specific)
+        if preprocessor is None:
+            raise ValueError(f"Preprocessor not available for task: {task}")
+            
         preproc_result = preprocessor.preprocess(file_path)
         fc_features = preproc_result['fc_features']
         fc_matrix = preproc_result['fc_matrix_full']
@@ -297,31 +520,48 @@ async def process_fmri(job_id: str, file_path: str):
             'message': 'Preprocessing complete, running ML inference...'
         })
         
-        # Step 3: Model inference
-        if inference_engine is not None:
-            prediction = inference_engine.predict(fc_features)
+        # Step 3: Model inference (task-specific)
+        if model is not None:
+            prediction = model.predict(fc_features)
         else:
-            # Mock prediction for testing - match real model's binary output
+            # Mock prediction for testing
             import numpy as np
-            logger.warning("Using mock inference - no real model loaded")
-            mock_probs = np.random.dirichlet([1, 1])  # Binary classification
+            logger.warning(f"Using mock inference for {task} - no trained model")
+            mock_probs = np.random.dirichlet([1, 1])  # Binary
+            classes = task_config['classes']
             prediction = {
                 'predicted_class': int(np.argmax(mock_probs)),
-                'predicted_label': ['healthy', 'schizophrenia'][np.argmax(mock_probs)],
+                'predicted_label': classes[np.argmax(mock_probs)],
                 'probabilities': {
-                    'healthy': float(mock_probs[0]),
-                    'schizophrenia': float(mock_probs[1])
+                    classes[0]: float(mock_probs[0]),
+                    classes[1]: float(mock_probs[1])
                 },
                 'confidence': float(np.max(mock_probs))
             }
         
         job_status[job_id].update({
             'progress': 0.8,
-            'message': 'Detecting literature-based FC patterns...'
+            'message': 'Generating AI explanations with SHAP and literature patterns...'
         })
         
-        # Step 4: Clinical interpretation
-        interpretation = explainer.interpret_fc_matrix(fc_matrix)
+        # Step 4: Clinical interpretation (task-specific)
+        if explainer is not None:
+            # Enhanced: Pass model and features for SHAP explanations
+            interpretation = explainer.interpret(
+                fc_matrix,
+                fc_features=fc_features,  # For SHAP
+                model=model,              # For SHAP
+                use_shap=True             # Enable SHAP
+            )
+        else:
+            logger.warning(f"No explainer available for {task}")
+            interpretation = {
+                'detected_patterns': {task_config['classes'][1]: []},
+                'risk_scores': {task_config['classes'][0]: 0.5, task_config['classes'][1]: 0.5},
+                'total_patterns_detected': 0,
+                'clinical_summary': 'No explainer available for this task.',
+                'recommendation': 'Model prediction only - no literature-based interpretation.'
+            }
         
         job_status[job_id].update({
             'progress': 0.95,
@@ -329,17 +569,25 @@ async def process_fmri(job_id: str, file_path: str):
         })
         
         # Step 5: Compile results
+        clinical_interp = {
+            'detected_patterns': interpretation['detected_patterns'],
+            'risk_scores': interpretation['risk_scores'],
+            'total_patterns': interpretation['total_patterns_detected'],
+            'summary': interpretation['clinical_summary'],
+            'recommendation': interpretation['recommendation']
+        }
+        
+        # Add model evidence if available (SHAP results)
+        if 'model_evidence' in interpretation:
+            clinical_interp['model_evidence'] = interpretation['model_evidence']
+        
         results = {
             'job_id': job_id,
+            'task': task,
+            'task_name': task_config['name'],
             'processed_at': datetime.now().isoformat(),
             'prediction': prediction,
-            'clinical_interpretation': {
-                'detected_patterns': interpretation['detected_patterns'],
-                'risk_scores': interpretation['risk_scores'],
-                'total_patterns': interpretation['total_patterns_detected'],
-                'summary': interpretation['clinical_summary'],
-                'recommendation': interpretation['recommendation']
-            },
+            'clinical_interpretation': clinical_interp,
             'fc_matrix': fc_matrix.tolist(),  # For visualization
             'preprocessing_metadata': preproc_result['metadata']
         }

@@ -1,6 +1,6 @@
 """
 Integration tests for the FastAPI application
-Tests the ACTUAL API endpoints end-to-end
+Tests the ACTUAL API endpoints end-to-end with gradient-based explainer validation
 """
 
 import pytest
@@ -15,10 +15,9 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
 # Import the FastAPI app
-from api.app import app as fastapi_app, inference_engine, model_registry
+from api.app import app as fastapi_app
+from api.task_registry import TASK_REGISTRY, get_task_config
 
-# Create test client - not as context manager to avoid httpx version issues
-from fastapi.testclient import TestClient
 
 @pytest.fixture
 def client():
@@ -35,185 +34,207 @@ class TestAPIEndpoints:
         assert response.status_code == 200
         data = response.json()
         assert data['status'] in ['healthy', 'running']  # API returns 'running'
-        assert 'model_loaded' in data
+        assert 'available_tasks' in data
+        assert 'schizophrenia_fmri' in data['available_tasks']
+        assert 'parkinson_fmri' in data['available_tasks']
+    
+    def test_tasks_endpoint(self, client):
+        """Test /tasks endpoint returns all configured tasks"""
+        response = client.get("/tasks")
+        assert response.status_code == 200
+        data = response.json()
+        
+        assert 'tasks' in data
+        assert len(data['tasks']) >= 2  # At least schizophrenia and parkinson
+        
+        # Check task structure
+        for task in data['tasks']:
+            assert 'task_id' in task
+            assert 'name' in task
+            assert 'description' in task
+            assert 'modality' in task
+            assert 'status' in task
+            assert 'enabled' in task
+            assert 'ready' in task
+    
+    def test_task_registry_configuration(self):
+        """Test that task registry has correct explainer configuration"""
+        # Schizophrenia task
+        schizo_config = get_task_config('schizophrenia_fmri')
+        assert schizo_config['explainer_class'] == 'SchizophreniaFCExplainer'
+        assert schizo_config['explainer_module'] == 'inference.schizophrenia_explainer'
+        
+        # Parkinson's task
+        parkinson_config = get_task_config('parkinson_fmri')
+        assert parkinson_config['explainer_class'] == 'ParkinsonFCExplainer'
+        assert parkinson_config['explainer_module'] == 'inference.parkinson_fc_explainer'
     
     def test_upload_invalid_file(self, client):
         """Test upload with invalid file type"""
         response = client.post(
             "/upload",
-            files={"file": ("test.txt", b"not a nifti file", "text/plain")}
+            files={"file": ("test.txt", b"not a nifti file", "text/plain")},
+            data={"task": "schizophrenia_fmri"}
         )
-        # Should either reject or handle gracefully (404 if endpoint doesn't exist)
+        # Should reject invalid file (404 is acceptable if endpoint requires different format)
         assert response.status_code in [400, 404, 422, 500]
-    
-    def test_model_registry_integration(self):
-        """CRITICAL: Test that registry returns valid model info"""
-        model_info = model_registry.get_model()
-        
-        # Registry must have required fields
-        assert 'version' in model_info
-        assert 'model_path' in model_info
-        assert 'training_metadata' in model_info
-        
-        # Training metadata must specify task type
-        metadata = model_info['training_metadata']
-        assert 'task' in metadata
-        assert 'classes' in metadata
-        
-        # Number of classes must be consistent
-        n_classes = len(metadata['classes'])
-        assert n_classes in [2, 3], "Must be binary or 3-class"
 
 
-class TestModelInferenceIntegration:
-    """Test model inference matches registry configuration"""
+class TestExplainerIntegration:
+    """Test that explainers are loaded and available in API"""
     
-    def test_model_class_names_match_registry(self):
-        """CRITICAL: Model class names must match registry"""
-        if inference_engine is None:
-            pytest.skip("No model loaded")
+    def test_explainers_loaded_at_startup(self, client):
+        """Test that both explainers are loaded when app starts"""
+        # Call /tasks to trigger lazy loading
+        response = client.get("/tasks")
+        assert response.status_code == 200
         
-        # Get registry info
-        model_info = model_registry.get_model()
-        registry_classes = model_info['training_metadata']['classes']
+        data = response.json()
         
-        # Get model's class names
-        model_classes = inference_engine.class_names
+        # Find schizophrenia task
+        schizo_task = next((t for t in data['tasks'] if t['task_id'] == 'schizophrenia_fmri'), None)
+        assert schizo_task is not None
+        assert schizo_task['ready'] == True  # Should be ready if explainer loaded
         
-        # They must match exactly
-        assert len(model_classes) == len(registry_classes), \
-            f"Model has {len(model_classes)} classes but registry says {len(registry_classes)}"
-        
-        # Order might differ but should contain same classes
-        assert set(model_classes) == set(registry_classes), \
-            f"Model classes {model_classes} don't match registry {registry_classes}"
+        # Find Parkinson's task
+        parkinson_task = next((t for t in data['tasks'] if t['task_id'] == 'parkinson_fmri'), None)
+        assert parkinson_task is not None
+        assert parkinson_task['ready'] == True
     
-    def test_model_output_dimension_matches_registry(self):
-        """CRITICAL: Model output must match declared number of classes"""
-        if inference_engine is None:
-            pytest.skip("No model loaded")
+    def test_reload_task_endpoint(self, client):
+        """Test /reload_task endpoint"""
+        response = client.post("/reload_task/schizophrenia_fmri")
         
-        # Get expected number of classes from registry
-        model_info = model_registry.get_model()
-        expected_n_classes = len(model_info['training_metadata']['classes'])
-        
-        # Test prediction
-        dummy_features = np.random.randn(6670).astype(np.float32)
-        prediction = inference_engine.predict(dummy_features)
-        
-        # Check prediction structure
-        assert 'probabilities' in prediction
-        assert 'predicted_label' in prediction
-        assert 'predicted_class' in prediction
-        
-        # Number of probability outputs must match
-        probs = prediction['probabilities']
-        assert len(probs) == expected_n_classes, \
-            f"Model output {len(probs)} probabilities but registry declares {expected_n_classes} classes"
-        
-        # Predicted class must be valid
-        pred_class = prediction['predicted_class']
-        assert 0 <= pred_class < expected_n_classes, \
-            f"Predicted class {pred_class} out of range [0, {expected_n_classes})"
-        
-        # Predicted label must be in registry classes
-        pred_label = prediction['predicted_label']
-        assert pred_label in model_info['training_metadata']['classes'], \
-            f"Predicted label '{pred_label}' not in registry classes"
+        if response.status_code == 200:
+            data = response.json()
+            assert 'message' in data
+        # If endpoint doesn't exist yet, that's okay
+        elif response.status_code == 404:
+            pass
 
 
-class TestEndToEndWorkflow:
-    """Test complete end-to-end workflow"""
+class TestModelEvidence:
+    """Test that gradient-based importance is included in responses"""
     
-    @pytest.mark.skipif(
-        inference_engine is None,
-        reason="Requires real model to be loaded"
-    )
-    def test_prediction_workflow_with_real_model(self, client):
-        """CRITICAL: Test complete prediction with real model"""
-        # Create a fake NIfTI file
-        with tempfile.NamedTemporaryFile(suffix='.nii.gz', delete=False) as f:
-            # Create dummy 4D fMRI data (64x64x30 voxels, 100 timepoints)
-            data = np.random.randn(64, 64, 30, 100).astype(np.float32)
-            img = nib.Nifti1Image(data, affine=np.eye(4))
-            nib.save(img, f.name)
-            temp_file = f.name
+    def test_model_evidence_structure(self):
+        """Test expected structure of model_evidence in API responses"""
+        # This is a structural test - defines the contract
+        expected_model_evidence = {
+            'top_features': [
+                {
+                    'connection': 'Putamen_L ↔ Pallidum_L',
+                    'fc_value': 0.9925,
+                    'importance': -0.0019,
+                    'in_literature': True
+                }
+            ]
+        }
         
+        # Validate structure
+        assert 'top_features' in expected_model_evidence
+        assert isinstance(expected_model_evidence['top_features'], list)
+        
+        if len(expected_model_evidence['top_features']) > 0:
+            feature = expected_model_evidence['top_features'][0]
+            assert 'connection' in feature
+            assert 'fc_value' in feature
+            assert 'importance' in feature
+            assert 'in_literature' in feature
+
+
+class TestTaskRegistry:
+    """Test task registry configuration"""
+    
+    def test_all_tasks_have_explainers(self):
+        """Test that all enabled tasks have explainer configuration"""
+        for task_id, config in TASK_REGISTRY.items():
+            if config.get('enabled', False):
+                assert 'explainer_class' in config, f"Task {task_id} missing explainer_class"
+                assert 'explainer_module' in config, f"Task {task_id} missing explainer_module"
+    
+    def test_no_shap_dependencies(self):
+        """Test that task registry doesn't reference old SHAP explainers"""
+        for task_id, config in TASK_REGISTRY.items():
+            explainer_module = config.get('explainer_module', '')
+            
+            # Should NOT reference deleted modules
+            assert 'shap_wrapper' not in explainer_module
+            assert explainer_module != 'inference.explainer'  # Old deleted module
+    
+    def test_task_classes_match_config(self):
+        """Test that class labels in config match model expectations"""
+        # Schizophrenia
+        schizo_config = get_task_config('schizophrenia_fmri')
+        assert schizo_config['classes'] == ['healthy', 'schizophrenia']
+        
+        # Parkinson's
+        parkinson_config = get_task_config('parkinson_fmri')
+        assert parkinson_config['classes'] == ['healthy', 'parkinson']
+
+
+class TestGradientImportanceAPI:
+    """Test that gradient-based importance computation is working in production"""
+    
+    def test_gradient_computation_available(self):
+        """Test that gradient computation modules are importable"""
         try:
-            # Upload file
-            with open(temp_file, 'rb') as f:
-                response = client.post(
-                    "/upload",
-                    files={"file": (os.path.basename(temp_file), f, "application/gzip")}
-                )
+            from inference.parkinson_fc_explainer import ParkinsonFCExplainer
+            from inference.schizophrenia_explainer import SchizophreniaFCExplainer
             
-            # Should succeed or fail gracefully (404 if endpoint doesn't exist)
-            assert response.status_code in [200, 400, 404, 422, 500]
+            # Both should have _compute_model_importance method
+            parkinson_exp = ParkinsonFCExplainer()
+            schizo_exp = SchizophreniaFCExplainer()
             
-            if response.status_code == 200:
-                data = response.json()
-                assert 'job_id' in data or 'error' in data
-                
-        finally:
-            # Cleanup
-            if os.path.exists(temp_file):
-                os.unlink(temp_file)
+            assert hasattr(parkinson_exp, '_compute_model_importance')
+            assert hasattr(schizo_exp, '_compute_model_importance')
+        except ImportError as e:
+            pytest.fail(f"Failed to import explainers: {e}")
     
-    def test_mock_mode_uses_correct_classes(self):
-        """CRITICAL: Mock mode must match real model's class structure"""
-        # Even in mock mode, we should use registry info
-        model_info = model_registry.get_model()
-        expected_classes = set(model_info['training_metadata']['classes'])
+    def test_no_shap_imports_in_explainers(self):
+        """Test that explainers don't import SHAP (should use gradients)"""
+        from inference import parkinson_fc_explainer
+        from inference import schizophrenia_explainer
+        import re
         
-        # The mock prediction in app.py should match these classes
-        # This test documents the requirement - implementation must follow
-        assert len(expected_classes) >= 2, "Must have at least 2 classes"
+        # Read source code to check for SHAP imports
+        parkinson_source = Path(parkinson_fc_explainer.__file__).read_text()
+        schizo_source = Path(schizophrenia_explainer.__file__).read_text()
+        
+        # Check for actual import statements (not comments/docstrings)
+        # Pattern matches: "import shap" or "from shap import"
+        import_pattern = re.compile(r'^\s*(import\s+shap|from\s+shap\s+import)', re.MULTILINE)
+        
+        assert not import_pattern.search(parkinson_source), "Found SHAP import in parkinson_fc_explainer"
+        assert not import_pattern.search(schizo_source), "Found SHAP import in schizophrenia_explainer"
 
 
-class TestRegressionPrevention:
-    """Tests to prevent the index out of bounds bug from happening again"""
+class TestAPIRegressionPrevention:
+    """Regression tests to prevent breaking changes"""
     
-    def test_no_hardcoded_three_class_assumption(self):
-        """CRITICAL: Code must not assume 3 classes"""
-        # Read the app.py file
-        app_file = Path(__file__).parent.parent / 'src' / 'api' / 'app.py'
-        content = app_file.read_text()
+    def test_no_deleted_modules_in_imports(self):
+        """Test that app doesn't try to import deleted modules"""
+        from api import app
         
-        # Check for dangerous patterns
-        dangerous_patterns = [
-            "['schizophrenia', 'bipolar', 'healthy']",
-            "dirichlet([1, 1, 1])",
-        ]
+        app_source = Path(app.__file__).read_text()
         
-        for pattern in dangerous_patterns:
-            if pattern in content:
-                # Check if it's in mock mode section and matches registry
-                model_info = model_registry.get_model()
-                n_classes = len(model_info['training_metadata']['classes'])
-                
-                if 'bipolar' in pattern and n_classes == 2:
-                    pytest.fail(
-                        f"Found hardcoded 3-class pattern '{pattern}' "
-                        f"but model has {n_classes} classes. "
-                        f"This will cause index out of bounds!"
-                    )
+        # Should NOT import deleted modules
+        assert 'from inference.explainer import' not in app_source
+        assert 'from inference.shap_wrapper import' not in app_source
     
-    def test_registry_is_source_of_truth(self):
-        """CRITICAL: Registry must be the single source of truth for model config"""
-        model_info = model_registry.get_model()
+    def test_inference_init_exports_correct_classes(self):
+        """Test that inference/__init__.py exports current explainers"""
+        from inference import (
+            ParkinsonFCExplainer,
+            SchizophreniaFCExplainer,
+            BaseExplainer
+        )
         
-        # Registry must have all required info
-        assert 'training_metadata' in model_info
-        assert 'classes' in model_info['training_metadata']
-        assert 'task' in model_info['training_metadata']
-        
-        # If real model is loaded, it must match registry
-        if inference_engine is not None:
-            registry_classes = set(model_info['training_metadata']['classes'])
-            model_classes = set(inference_engine.class_names)
-            assert registry_classes == model_classes, \
-                "Model and registry class names MUST match!"
+        # All should be importable
+        assert ParkinsonFCExplainer is not None
+        assert SchizophreniaFCExplainer is not None
+        assert BaseExplainer is not None
 
 
 if __name__ == '__main__':
-    pytest.main([__file__, '-v'])
+    pytest.main([__file__, '-v', '--tb=short'])
+

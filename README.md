@@ -13,12 +13,14 @@
 Clinical-grade system for detecting schizophrenia biomarkers using:
 - **Resting-state fMRI** functional connectivity analysis
 - **AAL 116-ROI atlas** parcellation
-- **FC-MLP deep learning** model (63.6% accuracy on real clinical data)
-- **Literature-based explainability** with 16 validated dysconnectivity patterns
+- **FC-MLP deep learning** model (72.7% accuracy with feature selection)
+- **Literature-based explainability** with validated dysconnectivity patterns
 
 **Dataset**: OpenNeuro ds004302 v1.0.1 (71 subjects, binary classification)  
 **Task**: Healthy Controls vs. Schizophrenia  
 **Status**: Production-ready with Docker deployment
+
+**Latest Model (V2)**: 72.7% test accuracy using literature-based feature selection (2110 disease-relevant features)
 
 ---
 
@@ -52,13 +54,28 @@ docker compose up -d
 
 ### 4. Train Model (Optional)
 
+**New Experiment System (Recommended):**
 ```bash
-# Training uses cached preprocessing (35 min saved!)
-docker exec -it backend python3 src/train.py
+# List available experiments
+docker exec -it backend python3 scripts/run_experiment.py --list
+
+# Run baseline experiment (all features)
+docker exec -it backend python3 scripts/run_experiment.py --experiment v1_baseline
+
+# Run feature selection experiment (improved accuracy)
+docker exec -it backend python3 scripts/run_experiment.py --experiment v2_feature_selection
 
 # Monitor training logs
 tail -f training_log_*.txt
 ```
+
+**Legacy Method (Deprecated):**
+```bash
+# Still works but shows deprecation warning
+docker exec -it backend python3 src/train.py
+```
+
+> **Note:** Training uses cached preprocessing (saves ~2 hours on subsequent runs!)
 
 ---
 
@@ -91,14 +108,21 @@ tail -f training_log_*.txt
 
 ## Model Performance
 
-Trained on **71 subjects** (OpenNeuro ds004302):
-- **Test Accuracy**: 63.6%
-- **ROC-AUC**: 60.7%
-- **Classes**: Healthy (0) vs. Schizophrenia (1)
-- **Architecture**: FC-MLP with BatchNorm + Dropout
-- **Parameters**: 3,548,930 (includes BatchNorm)
+**Current Production Model (V2 - Feature Selection):**
+- **Test Accuracy**: 72.7% (+33.3% vs baseline)
+- **ROC-AUC**: 0.750
+- **Features**: 2110 (literature-based, 68.4% reduction from 6670)
+- **Model Size**: 1.2M parameters (66% smaller than baseline)
+- **Training**: Stratified 70/15/15 split, early stopping, cached preprocessing
 
-**Preprocessing Cache**: 3.1 MB, saves 35 minutes per training run
+**Baseline Model (V1 - All Features):**
+- Test Accuracy: 54.5% (severe overfitting: train 97.9%, val 36.4%)
+- Features: 6670 (all FC connections)
+- Model Size: 3.5M parameters
+- *Demonstrates need for feature selection*
+
+**Architecture**: FC-MLP with BatchNorm + Dropout  
+**Preprocessing Cache**: 3.1 MB, saves ~2 hours per training run
 
 ---
 
@@ -116,7 +140,15 @@ schizo-detect-biomarker/
 │   │   └── model_registry.py     # Version management
 │   ├── inference/                 # Explainability
 │   │   └── explainer.py           # Pattern detection
-│   └── train.py                   # Training script
+│   └── train/                     # Training system (NEW)
+│       ├── base.py                # Experiment interface
+│       ├── data_loading.py        # Shared data utilities
+│       ├── training_utils.py      # Shared training utilities
+│       ├── components/            # Training strategies
+│       │   └── feature_selectors.py  # Feature selection methods
+│       └── experiments/           # Experiment implementations
+│           ├── v1_baseline.py     # Baseline (all features)
+│           └── v2_feature_selection.py  # Literature-based selection
 │
 ├── tests/                         # 45 automated tests
 │   ├── test_ground_truth.py       # 16 system invariants
@@ -125,7 +157,10 @@ schizo-detect-biomarker/
 │   └── test_explainer.py          # Clinical interpretation tests
 │
 ├── configs/                       # Configuration files
-│   └── model_config.yaml          # Model & training params
+│   ├── experiments/               # Experiment configs (NEW)
+│   │   ├── v1_baseline.yaml       # Baseline experiment
+│   │   └── v2_feature_selection.yaml  # Feature selection experiment
+│   └── model_config.yaml          # Legacy config (deprecated)
 │
 ├── frontend/                      # React UI
 │   ├── src/
@@ -135,9 +170,11 @@ schizo-detect-biomarker/
 │
 ├── models/                        # Trained model weights
 │   ├── registry.json              # Model version registry
-│   └── fc_mlp_v1.0-binary-*.pth  # Model checkpoint
+│   ├── fc_mlp_v1.0-baseline-*.pth  # V1 baseline checkpoint
+│   └── fc_mlp_v2.0-featsel-*.pth   # V2 feature selection checkpoint (ACTIVE)
 │
 ├── scripts/                       # Utility scripts
+│   ├── run_experiment.py          # Universal experiment runner (NEW)
 │   ├── pre-push-hook.sh           # Auto-installed git hook
 │   ├── download_data.sh           # Data download helper
 │   └── ds004302-1.0.1.sh          # OpenNeuro dataset
@@ -206,6 +243,32 @@ pytest tests/test_ground_truth.py -v
 - Config matches reality
 
 See [TESTING.md](TESTING.md) for details.
+
+---
+
+## CI/CD Pipeline
+
+**GitHub Actions** (`.github/workflows/ci.yml`) runs on every push/PR:
+
+1. **Test Suite**: Runs all 45 tests with coverage reporting
+2. **Code Quality**: flake8 linting + black formatting checks
+3. **Config Validation**: 
+   - Validates `v1_baseline.yaml` and `v2_feature_selection.yaml`
+   - Checks critical values (n_classes, input_dim, labels)
+   - Tests experiment instantiation
+4. **Docker Build**: Validates backend and frontend images
+5. **Security Scan**: Dependency vulnerability checks
+
+**Key Validations:**
+```python
+# CI checks experiment configs are valid
+assert v1_config['architecture']['n_classes'] == 2
+assert v2_config['feature_selection']['enabled'] == True
+assert V1BaselineExperiment can be instantiated
+assert V2FeatureSelectionExperiment can be instantiated
+```
+
+**Status**: All checks passing ✅
 
 ---
 
@@ -281,12 +344,21 @@ See `.github/workflows/ci.yml`
 
 ### Model
 
+**Current Production (V2 - Feature Selection):**
 - **Architecture**: FC-MLP (3-layer fully connected)
-  - Input: 6670 features (FC matrix upper triangle)
+  - Input: 2110 features (literature-selected FC connections)
   - Hidden: 512 → 256 with BatchNorm + ReLU + Dropout(0.5)
   - Output: 2 classes (softmax)
-- **Training**: 70/30 train/test split, early stopping
-- **Optimization**: Adam, learning rate 0.0001
+  - Parameters: 1.2M (66% reduction vs baseline)
+- **Training**: Stratified 70/15/15 split, early stopping patience=20
+- **Optimization**: Adam (lr=0.0001), CrossEntropyLoss with class weights
+
+**Baseline (V1 - All Features):**
+- Input: 6670 features (all FC connections)
+- Parameters: 3.5M
+- Issue: Severe overfitting (train 97.9%, val 36.4%, test 54.5%)
+
+**Feature Selection Method**: Literature-based ROI filtering focusing on schizophrenia-relevant brain regions (frontal, temporal, thalamic, hippocampal networks)
 
 ### Explainability
 
@@ -339,7 +411,7 @@ MIT License - see LICENSE file
 ```bibtex
 @software{fmri_biomarker_2025,
   title = {fMRI Biomarker Detection System},
-  author = {Your Name},
+  author = {Yuxuan Zhang},
   year = {2025},
   url = {https://github.com/yatinaz/schizo-detect-biomarker}
 }

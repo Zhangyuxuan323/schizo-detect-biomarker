@@ -1,6 +1,6 @@
 """
 FC-MLP: Functional Connectivity Multi-Layer Perceptron
-3-class classifier: schizophrenia, bipolar disorder, healthy
+Binary classifier: schizophrenia vs healthy (bipolar removed - hard to obtain dataset)
 """
 
 import torch
@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 class FCMLP(nn.Module):
     """
     MLP for functional connectivity-based classification
-    Input: 6670 FC features (116 ROIs upper triangular)
-    Output: 3 classes (schizophrenia, bipolar, healthy)
+    Input: 6670 FC features (116 ROIs upper triangular) or reduced feature set
+    Output: 2 classes (schizophrenia, healthy) - binary classification
     """
     
     def __init__(self, 
@@ -90,7 +90,8 @@ class FCMLPInference:
                  device: str = 'cpu',
                  n_classes: int = None,
                  hidden_dims: list = None,
-                 input_dim: int = 6670):
+                 input_dim: int = 6670,
+                 class_names: list = None):
         """
         Initialize inference engine
         
@@ -100,6 +101,7 @@ class FCMLPInference:
             n_classes: Number of classes (if checkpoint doesn't have model_config)
             hidden_dims: Hidden dimensions (if checkpoint doesn't have model_config)
             input_dim: Input dimension (default 6670)
+            class_names: List of class names (e.g., ['healthy', 'parkinson'])
         """
         self.device = device
         
@@ -116,6 +118,22 @@ class FCMLPInference:
             model_hidden_dims = model_config.get('hidden_dims', [512, 256])
             model_input_dim = model_config.get('input_dim', 6670)
             model_dropout = model_config.get('dropout', 0.5)
+            
+            # Load feature mask/indices if present (for feature selection)
+            self.feature_mask = checkpoint.get('feature_mask', None)
+            self.selected_features = checkpoint.get('selected_features', None)
+            
+            # Load class names from checkpoint if available
+            if 'class_names' in checkpoint:
+                self.class_names = checkpoint['class_names']
+            elif class_names is not None:
+                self.class_names = class_names
+            else:
+                # Fallback to default names
+                if self.n_classes == 2:
+                    self.class_names = ['healthy', 'disease']
+                else:
+                    self.class_names = [f'class_{i}' for i in range(self.n_classes)]
         else:
             # Simple state_dict format (for testing or legacy models)
             if n_classes is None:
@@ -126,6 +144,17 @@ class FCMLPInference:
             model_hidden_dims = hidden_dims or [512, 256]
             model_input_dim = input_dim
             model_dropout = 0.5
+            self.feature_mask = None
+            self.selected_features = None
+            
+            # Set class names
+            if class_names is not None:
+                self.class_names = class_names
+            else:
+                if self.n_classes == 2:
+                    self.class_names = ['healthy', 'disease']
+                else:
+                    self.class_names = [f'class_{i}' for i in range(self.n_classes)]
         
         # Initialize model with full config
         self.model = FCMLP(
@@ -138,13 +167,7 @@ class FCMLPInference:
         self.model.to(device)
         self.model.eval()
         
-        # Set class names based on n_classes
-        if self.n_classes == 2:
-            self.class_names = ['healthy', 'schizophrenia']
-        else:
-            self.class_names = ['schizophrenia', 'bipolar', 'healthy']
-        
-        logger.info(f"Inference model loaded from {model_path} ({self.n_classes} classes)")
+        logger.info(f"Inference model loaded from {model_path} ({self.n_classes} classes: {self.class_names})")
     
     def predict(self, fc_features: np.ndarray) -> Dict:
         """
@@ -152,12 +175,19 @@ class FCMLPInference:
         
         Args:
             fc_features: Array of shape (6670,) or (batch_size, 6670)
+                        Will be reduced via feature selection if model was trained with it
         Returns:
             Dict with prediction, probabilities, class name
         """
         # Handle single sample
         if fc_features.ndim == 1:
             fc_features = fc_features[np.newaxis, :]
+        
+        # Apply feature selection if model was trained with it
+        if self.feature_mask is not None:
+            fc_features = fc_features[:, self.feature_mask]
+        elif self.selected_features is not None:
+            fc_features = fc_features[:, self.selected_features]
         
         # Convert to tensor
         fc_tensor = torch.FloatTensor(fc_features).to(self.device)

@@ -36,14 +36,10 @@ jobs:
         pip install -r requirements.txt
         pip install pytest-cov pytest-xdist
     
-    - name: Run ground truth tests
-      run: |
-        pytest tests/test_ground_truth.py -v --tb=short --strict-markers
-    
     - name: Run all tests with coverage
       run: |
-        pytest tests/ -v --cov=src --cov-report=xml --cov-report=term-missing --tb=short
-      continue-on-error: true  # Don't fail if some tests fail
+        pytest tests/ -v --cov=src --cov-report=xml --cov-report=term-missing --tb=short --strict-markers
+      continue-on-error: false  # Fail CI if tests fail
     
     - name: Upload coverage reports
       uses: codecov/codecov-action@v3
@@ -105,8 +101,14 @@ jobs:
     
     - name: Validate YAML configs
       run: |
+        # Validate experiment configs (new system)
+        python -c "import yaml; yaml.safe_load(open('configs/experiments/v1_baseline.yaml'))"
+        echo "✓ v1_baseline.yaml is valid"
+        python -c "import yaml; yaml.safe_load(open('configs/experiments/v2_feature_selection.yaml'))"
+        echo "✓ v2_feature_selection.yaml is valid"
+        # Legacy config (deprecated but kept for compatibility)
         python -c "import yaml; yaml.safe_load(open('configs/model_config.yaml'))"
-        echo "✓ model_config.yaml is valid"
+        echo "✓ model_config.yaml is valid (deprecated)"
     
     - name: Validate model registry JSON
       run: |
@@ -117,18 +119,43 @@ jobs:
       run: |
         python -c "
         import yaml
-        config = yaml.safe_load(open('configs/model_config.yaml'))
-        assert config.get('architecture', {}).get('n_classes') == 2, 'n_classes must be 2'
-        assert config.get('architecture', {}).get('input_dim') == 6670, 'input_dim must be 6670'
-        assert config['class_labels'][0] == 'healthy', 'class 0 must be healthy'
-        assert config['class_labels'][1] == 'schizophrenia', 'class 1 must be schizophrenia'
-        print('✓ All critical config values are correct')
+        # Validate V1 baseline experiment config
+        v1_config = yaml.safe_load(open('configs/experiments/v1_baseline.yaml'))
+        assert v1_config.get('architecture', {}).get('n_classes') == 2, 'n_classes must be 2'
+        assert v1_config.get('architecture', {}).get('input_dim') == 6670, 'input_dim must be 6670'
+        assert v1_config['class_labels'][0] == 'healthy', 'class 0 must be healthy'
+        assert v1_config['class_labels'][1] == 'schizophrenia', 'class 1 must be schizophrenia'
+        print('✓ V1 baseline config values are correct')
+        
+        # Validate V2 feature selection config
+        v2_config = yaml.safe_load(open('configs/experiments/v2_feature_selection.yaml'))
+        assert v2_config.get('feature_selection', {}).get('enabled') == True, 'feature_selection must be enabled'
+        assert v2_config.get('feature_selection', {}).get('method') == 'literature', 'method must be literature'
+        print('✓ V2 feature selection config values are correct')
         "
     
     - name: Validate Python imports
       run: |
         python -m py_compile src/**/*.py
         echo "✓ All Python files compile successfully"
+    
+    - name: Validate experiment system
+      run: |
+        python -c "
+        import sys
+        from pathlib import Path
+        sys.path.append('.')
+        
+        # Test experiment imports
+        from src.train.experiments.v1_baseline import V1BaselineExperiment
+        from src.train.experiments.v2_feature_selection import V2FeatureSelectionExperiment
+        print('✓ Experiment classes import successfully')
+        
+        # Test that experiments can be instantiated
+        v1 = V1BaselineExperiment(config_path=Path('configs/experiments/v1_baseline.yaml'))
+        v2 = V2FeatureSelectionExperiment(config_path=Path('configs/experiments/v2_feature_selection.yaml'))
+        print('✓ Experiments can be instantiated')
+        "
 
   docker:
     name: Docker Build Test

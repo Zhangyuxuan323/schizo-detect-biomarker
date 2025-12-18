@@ -1,6 +1,7 @@
 """
 Data preprocessing module for fMRI biomarker detection.
+NOTE: AALPreprocessor has been moved to src/preprocessing/aal_preprocessor.py
 """
-from .preprocessing import AALPreprocessor
+# Empty module - preprocessing moved to src/preprocessing/
 
-__all__ = ['AALPreprocessor']
+__all__ = []

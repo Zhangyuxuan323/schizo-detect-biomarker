@@ -1,3 +1,17 @@
+# ============================================================================
+# DEPRECATED: This configuration file is no longer actively used
+# ============================================================================
+# 
+# Please use the new experiment-based configuration system:
+#   - configs/experiments/v1_baseline.yaml
+#   - configs/experiments/v2_feature_selection.yaml
+#
+# This file is kept for backward compatibility with legacy Docker commands
+# and documentation references only.
+#
+# See EXPERIMENT_QUICKSTART.md for the new recommended workflow.
+# ============================================================================
+
 # Model Configuration
 
 model:

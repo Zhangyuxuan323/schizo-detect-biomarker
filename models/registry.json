@@ -62,7 +62,147 @@
         "dataset_version": "1.0.1",
         "trained_at": "2025-12-11T21:48:15.930518"
       }
+    },
+    "v1.0-baseline-1765799057": {
+      "version": "v1.0-baseline-1765799057",
+      "model_path": "/home/yuxuan/fMRI_data_pipeline/schizo-detect-biomarker/models/fc_mlp_v1.0-baseline-1765799057.pth",
+      "preprocessing_config": {
+        "atlas": "AAL116",
+        "n_rois": 116,
+        "target_affine": [
+          [
+            4,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            4,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            4,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1
+          ]
+        ],
+        "filters": {
+          "high_pass": 0.01,
+          "low_pass": 0.1,
+          "t_r": 2.0
+        },
+        "standardize": true,
+        "detrend": true,
+        "motion_correction": "resampling"
+      },
+      "config_hash": "8f51ab4f083a095a",
+      "description": "V1 Baseline: Full 6670 features, 71 subjects",
+      "registered_at": "2025-12-15T19:44:17.593773",
+      "training_metadata": {
+        "experiment": "v1_baseline",
+        "task": "binary_classification",
+        "classes": [
+          "healthy",
+          "schizophrenia"
+        ],
+        "train_acc": 0.9791666666666666,
+        "val_acc": 0.36363636363636365,
+        "test_acc": 0.5454545454545454,
+        "test_auc": 0.6071428571428571,
+        "n_train": 49,
+        "n_val": 11,
+        "n_test": 11,
+        "best_epoch": 21,
+        "dataset": "OpenNeuro ds004302",
+        "dataset_version": "1.0.1",
+        "trained_at": "2025-12-15T19:44:17.591645",
+        "feature_selection": null
+      }
+    },
+    "v2.0-featsel-1765799078": {
+      "version": "v2.0-featsel-1765799078",
+      "model_path": "/home/yuxuan/fMRI_data_pipeline/schizo-detect-biomarker/models/fc_mlp_v2.0-featsel-1765799078.pth",
+      "preprocessing_config": {
+        "atlas": "AAL116",
+        "n_rois": 116,
+        "target_affine": [
+          [
+            4,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            4,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            4,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1
+          ]
+        ],
+        "filters": {
+          "high_pass": 0.01,
+          "low_pass": 0.1,
+          "t_r": 2.0
+        },
+        "standardize": true,
+        "detrend": true,
+        "motion_correction": "resampling",
+        "feature_selection": {
+          "enabled": true,
+          "method": "literature",
+          "n_features": 2110,
+          "feature_mask_path": "/home/yuxuan/fMRI_data_pipeline/schizo-detect-biomarker/models/fc_mlp_v2.0-featsel-1765799078.pth"
+        }
+      },
+      "config_hash": "710cad0610bff537",
+      "description": "V2 Feature Selection: 2110/6670 features, 71 subjects",
+      "registered_at": "2025-12-15T19:44:38.417917",
+      "training_metadata": {
+        "experiment": "v2_feature_selection",
+        "task": "binary_classification",
+        "classes": [
+          "healthy",
+          "schizophrenia"
+        ],
+        "train_acc": 0.9791666666666666,
+        "val_acc": 0.36363636363636365,
+        "test_acc": 0.7272727272727273,
+        "test_auc": 0.75,
+        "n_train": 49,
+        "n_val": 11,
+        "n_test": 11,
+        "best_epoch": 21,
+        "dataset": "OpenNeuro ds004302",
+        "dataset_version": "1.0.1",
+        "trained_at": "2025-12-15T19:44:38.417745",
+        "feature_selection": {
+          "method": "literature",
+          "n_features_original": 6670,
+          "n_features_selected": 2110
+        }
+      }
     }
   },
-  "active_version": "v1.0-binary-1765460895"
+  "active_version": "v2.0-featsel-1765799078"
 }

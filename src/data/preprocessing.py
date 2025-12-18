@@ -14,6 +14,11 @@ from typing import Dict, Tuple, Optional
 import logging
 from pathlib import Path
 import os
+import sys
+
+# Add parent directory to path for imports
+sys.path.append(str(Path(__file__).parent.parent))
+from preprocessing.base_preprocessor import BasePreprocessor
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -55,7 +60,7 @@ class PreprocessingDetector:
         return False, "Data appears raw (good for upload)"
 
 
-class AALPreprocessor:
+class AALPreprocessor(BasePreprocessor):
     """
     AAL Atlas-based fMRI preprocessing pipeline
     Extracts 116 anatomical ROIs and computes functional connectivity
@@ -77,6 +82,7 @@ class AALPreprocessor:
             t_r: Repetition time in seconds
             standardize: Whether to z-score timeseries
         """
+        super().__init__()  # Call base class constructor
         self.target_affine = target_affine
         self.low_pass = low_pass
         self.high_pass = high_pass
@@ -111,6 +117,10 @@ class AALPreprocessor:
         )
         
         logger.info(f"AAL Preprocessor initialized with {self.n_rois} ROIs")
+    
+    def get_feature_dim(self) -> int:
+        """Return FC feature dimensionality (upper triangular of 116x116)"""
+        return (self.n_rois * (self.n_rois - 1)) // 2  # 6670
     
     def _cleanup_cache(self):
         """

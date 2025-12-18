@@ -33,6 +33,10 @@ COPY tests/ ./tests/
 COPY scripts/ ./scripts/
 COPY docker-entrypoint.sh ./
 
+# Clean Python cache to prevent stale imports
+RUN find /app -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+RUN find /app -type f -name "*.pyc" -delete 2>/dev/null || true
+
 # Copy atlas data to /app as backup (for Windows/WSL2 compatibility)
 # Some Docker versions on Windows fail to COPY directly to /root
 COPY atlas_data/ ./atlas_data/

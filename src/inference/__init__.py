@@ -1,6 +1,12 @@
 """
 Inference and clinical interpretation module.
 """
-from .explainer import FCMClinicalInterpreter
+from .parkinson_fc_explainer import ParkinsonFCExplainer
+from .schizophrenia_explainer import SchizophreniaFCExplainer
+from .base_explainer import BaseExplainer
 
-__all__ = ['FCMClinicalInterpreter']
+__all__ = [
+    'ParkinsonFCExplainer',
+    'SchizophreniaFCExplainer',
+    'BaseExplainer'
+]

@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react'
 import axios from 'axios'
 import { useDropzone } from 'react-dropzone'
 import RiskReport from './components/RiskReport'
+import TaskSelector from './components/TaskSelector'
 
 // Use relative URL so nginx can proxy to backend
 const API_BASE = ''
@@ -12,6 +13,7 @@ function App() {
   const [error, setError] = useState(null)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [progress, setProgress] = useState(0)
+  const [selectedTask, setSelectedTask] = useState('schizophrenia_fmri')
 
   // File upload dropzone
   const onDrop = useCallback(acceptedFiles => {
@@ -50,6 +52,7 @@ function App() {
 
     const formData = new FormData()
     formData.append('file', file)
+    formData.append('task', selectedTask)  // Include selected task
 
     try {
       // Upload file
@@ -104,14 +107,25 @@ function App() {
   return (
     <div className="container">
       <header className="header">
-        <h1>fMRI Biomarker Detection System</h1>
-        <p>Schizophrenia & Bipolar Disorder Risk Assessment</p>
+        <h1>🧠 Neuro-Biomarker Detection System</h1>
+        <p>Multi-Task AI-Powered Disease Classification from fMRI/MRI</p>
       </header>
+
+      {/* Task Selection */}
+      <TaskSelector 
+        selectedTask={selectedTask} 
+        onTaskChange={(task) => {
+          setSelectedTask(task)
+          setFile(null)  // Clear file when task changes
+          setResults(null)
+          setError(null)
+        }} 
+      />
 
       {/* Upload Section */}
       <div className="upload-section">
-        <h2>Upload fMRI Data</h2>
-        <p>Upload raw BOLD fMRI data in NIfTI format (.nii or .nii.gz)</p>
+        <h2>Upload Brain Imaging Data</h2>
+        <p>Upload raw BOLD fMRI or structural MRI data in NIfTI format (.nii or .nii.gz)</p>
         
         <div 
           {...getRootProps()} 
