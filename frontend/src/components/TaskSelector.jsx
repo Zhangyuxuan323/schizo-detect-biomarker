@@ -7,7 +7,7 @@ function TaskSelector({ onTaskChange, selectedTask }) {
 
   // Fetch available tasks from backend
   useEffect(() => {
-    fetch('http://localhost:8000/tasks')
+    fetch('/tasks')  // Use relative URL to go through nginx proxy
       .then(res => res.json())
       .then(data => {
         // Filter only enabled tasks

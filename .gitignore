@@ -39,10 +39,13 @@ data/cache/  # Preprocessed feature cache
 ds004302*/  # Dataset files
 ds0*/  # Any OpenNeuro datasets
 
-# Model checkpoints - keep trained models in git for now (only 14MB)
-# If models get too large (>50MB), move to Git LFS or external storage
-# models/*.pth  # Commented out - we want to track model files
+# Model checkpoints - CRITICAL: Models MUST be tracked in git
+# Strategy: Keep models in git (currently ~5MB each, well under GitHub's 50MB limit)
+# If models exceed 50MB in future: use Git LFS (git lfs track "*.pth")
+# DO NOT add models/*.pth to .gitignore - this causes model loss on clone!
 !models/.gitkeep
+!models/**/*.pth
+!models/**/*.json
 
 # Cache
 nilearn_cache/

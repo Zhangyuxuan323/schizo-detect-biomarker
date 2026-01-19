@@ -26,8 +26,8 @@ def get_experiment_class(experiment_name: str):
     """
     # Map experiment names to module paths and class names
     experiment_map = {
-        'v1_baseline': ('src.train.experiments.v1_baseline', 'V1BaselineExperiment'),
-        'v2_feature_selection': ('src.train.experiments.v2_feature_selection', 'V2FeatureSelectionExperiment'),
+        'v1_baseline': ('src.train.experiments.schizophrenia_fmri.v1_baseline', 'V1BaselineExperiment'),
+        'v2_feature_selection': ('src.train.experiments.schizophrenia_fmri.v2_feature_selection', 'V2FeatureSelectionExperiment'),
     }
     
     if experiment_name not in experiment_map:

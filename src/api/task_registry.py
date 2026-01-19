@@ -21,7 +21,7 @@ TASK_REGISTRY = {
         'preprocessor_module': 'preprocessing.aal_preprocessor',
         'model_class': 'FCMLP',
         'model_module': 'models.fc_mlp',
-        'model_path': 'models/schizophrenia_fmri/fc_mlp_feature_selection.pth',
+        'model_path': 'models/fc_mlp_v2.0-featsel-1766559787.pth',
         'config_path': 'models/schizophrenia_fmri/config.json',
         'explainer_class': 'SchizophreniaFCExplainer',
         'explainer_module': 'inference.schizophrenia_explainer',
@@ -44,7 +44,7 @@ TASK_REGISTRY = {
         'explainer_class': 'ParkinsonFCExplainer',
         'explainer_module': 'inference.parkinson_fc_explainer',
         'classes': ['healthy', 'parkinson'],
-        'status': 'production',  # Model trained with 100% accuracy!
+        'status': 'production',  # Model trained: 100% test accuracy, 1.0 AUC (Jan 19, 2026)
         'enabled': True
     },
     
