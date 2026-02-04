@@ -307,6 +307,6 @@ MIT License - see LICENSE file for details.
 
 ## Contact
 
-For questions or collaboration: [your.email@institution.edu]
+For questions or collaboration: zhangyuxuan210915@gmail.com
 
-**Last Updated**: January 19, 2026
+**Last Updated**: Feb 4, 2026
