@@ -1,0 +1,13 @@
+{
+  "model_type": "FC-MLP",
+  "task": "schizophrenia_detection",
+  "input_type": "functional_connectivity",
+  "atlas": "AAL116",
+  "classes": [
+    "healthy",
+    "schizophrenia"
+  ],
+  "accuracy": 45.5,
+  "auc": 0.571,
+  "trained_date": "2025-12-24T15:03:07"
+}
